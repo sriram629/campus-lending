@@ -18,4 +18,4 @@ COPY backend ./backend
 COPY database ./database
 USER node
 EXPOSE 5002
-CMD ["sh", "-c", "node backend/db.js --setup && exec node backend/server.js"]
+CMD ["sh", "-c", "node backend/setup.js && exec node backend/server.js"]

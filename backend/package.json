@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "node --watch server.js",
     "start": "node server.js",
-    "db:setup": "node db.js --setup"
+    "db:setup": "node setup.js",
+    "db:reset": "node setup.js --reset"
   },
   "dependencies": {
     "express": "5.3.0",

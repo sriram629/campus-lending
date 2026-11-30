@@ -149,6 +149,43 @@ Install Node.js 24 with npm, MySQL Server 8.4, and Git. Start the MySQL service.
 
 Initial data is defined in `database/sample-data.mjs`: 24 equipment types, 15 borrowers and 20 loans. It is inserted into an empty database during setup; ordinary restarts preserve existing records. Loan status changes with the due date.
 
+### Reset the demonstration database
+
+`database/schema.sql` is the single table definition. Setup does not rename columns or migrate earlier schemas. Normal setup and container restarts preserve existing records. After changing the schema during development, explicitly reset the database if its data can be discarded.
+
+**Reset deletes all records in the five application tables and recreates the initial sample data.** Stop the application first. The command affects the database configured through the backend environment, so check whether those settings point to local MySQL or the hosted database.
+
+For manual setup, stop `npm run dev` or `npm start`, then run:
+
+```bash
+npm run db:reset
+npm run dev
+```
+
+For Docker, keep MySQL running and stop the app before resetting:
+
+```bash
+docker compose stop app
+docker compose build app
+docker compose run --rm --no-deps app node backend/setup.js --reset
+docker compose up -d app
+```
+
+The reset drops child tables before parent tables, recreates them from `schema.sql`, then loads `sample-data.mjs` in a transaction. Table removal cannot be rolled back; export any records you need before resetting. Other tables in the same database are not reset.
+
+### Apply the same reset to the Render deployment
+
+Render hosts the application; Filess.io hosts its MySQL database. Redeploying Render alone does not reset that database. Free Render web services do not include shell access, so run the reset from your desktop against the hosted MySQL connection.
+
+1. Push the updated project to the branch configured in your Render service. Check the service settings for the actual deployed branch; `render.yaml` currently specifies `dev`.
+2. Suspend the Render service before the reset so it cannot accept writes. Keep any local application connected to that database stopped too.
+3. Save a private copy of your local `backend/.env`. Set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME` in `backend/.env` to the same hosted MySQL values used by Render. Set `DB_SSL=true` and `DB_POOL_SIZE=2`. Do not commit or share this file.
+4. From the project root, run `npm ci`, then `npm run db:reset` once. Use the external database connection details supplied by Filess.io.
+5. Restore your local `backend/.env`, resume Render, and manually deploy the updated branch. The Docker startup runs normal setup and preserves the newly seeded records.
+6. Open the live application and verify 24 equipment types, 15 borrowers and 20 loans. Immediately after reset, the loans contain 8 active, 7 overdue and 5 returned records. Status changes as dates pass.
+
+Never put `--reset` in the Docker startup command or a recurring deployment command. Only the explicit reset command deletes data.
+
 ## Architecture and workflows
 
 ### Application architecture
@@ -162,7 +199,7 @@ flowchart LR
     API -->|JSON responses| UI
 ```
 
-React page components contain the dashboard and registers. Shared forms and dialogs are grouped in `frontend/src/components.jsx`. Express routes are separated by equipment, borrowers and loans; the database connection and setup logic are in `backend/db.js`.
+React page components contain the dashboard and registers. Shared forms and dialogs are grouped in `frontend/src/components.jsx`. Express routes are separated by equipment, borrowers and loans; the database connection is in `backend/db.js`, and schema creation and sample loading are in `backend/setup.js`.
 
 During development, Vite runs on port 5173 and forwards API requests to Express on port 5002 by default. In the built application, Express serves both the frontend and the APIs. Docker Compose runs the app and MySQL in separate containers, with the application available on local port 5003. The cloud deployment runs the Docker application on Render and connects to MySQL on Filess.io with TLS.
 
@@ -263,7 +300,7 @@ Available units are calculated as `quantity - maintenance_quantity - unreturned 
 
 ### Full executable SQL schema
 
-Run the following as a MySQL user with permission to create the database and tables. The table definitions match `database/schema.sql`. For normal recreation, `npm run db:setup` also handles existing-schema updates and initial sample data.
+Run the following as a MySQL user with permission to create the database and tables. The table definitions match `database/schema.sql`. For normal recreation, `npm run db:setup` creates missing tables and loads sample data only when all five tables are empty. It does not migrate old table structures.
 
 ```sql
 CREATE DATABASE IF NOT EXISTS campus_lending
@@ -330,7 +367,8 @@ campus-lending/
 │   │   ├── borrowers.js
 │   │   ├── equipment.js
 │   │   └── loans.js
-│   ├── db.js                 # Connection, schema setup and initial data
+│   ├── db.js                 # MySQL connection pool
+│   ├── setup.js              # Schema creation, initial data and explicit reset
 │   ├── server.js             # Express API and built frontend
 │   ├── validation.js
 │   ├── .env.example
